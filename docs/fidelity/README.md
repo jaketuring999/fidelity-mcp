@@ -11,7 +11,7 @@ Read this before changing a Fidelity adapter. This is an unofficial, partial rec
 | [examples.json](examples.json) | Synthetic decoded and wire requests/responses; no customer captures |
 | [endpoint-catalog.json](endpoint-catalog.json) | Validated reads and source-discovered route candidates with evidence locations |
 
-The implemented tools are `fidelity_list_accounts`, `fidelity_get_account_balance`, `fidelity_get_positions`, `fidelity_get_tax_lots`, `fidelity_get_performance`, and `fidelity_get_balance_history`. Account listing uses `PortSumContainer.PicoService.getPersonContext()`; it is not an invented REST endpoint. Balances, positions, performance and history accept an optional opaque `accountId`. Tax lots require an accountId and a held symbol. Omitting it reads all supported visible brokerage accounts, including brokerage IRAs.
+The implemented tools are `fidelity_list_accounts`, `fidelity_get_account_balance`, `fidelity_get_positions`, `fidelity_get_tax_lots`, `fidelity_get_performance`, `fidelity_get_balance_history`, and `fidelity_get_monthly_funding`. Account listing uses `PortSumContainer.PicoService.getPersonContext()`; it is not an invented REST endpoint. Balances, positions, performance and history accept an optional opaque `accountId`. Tax lots require an accountId and a held symbol. Omitting it reads all supported visible brokerage accounts, including brokerage IRAs.
 
 The schemas document consumed fields and permit additional provider properties. They do not establish support for other account types or adjacent services. Source-discovered routes have unvalidated request/response contracts and are not implemented tools.
 
@@ -30,3 +30,9 @@ When local evidence is unavailable or insufficient, inspect live Chrome to valid
 3. Exercise the new read through the MCP/browser E2E path with synthetic data, including incomplete responses and failures.
 4. Validate the read in live Chrome before claiming provider compatibility. Record schema coverage and limitations without customer data.
 5. Update the public contracts and E2E evidence together. Run `npm run check` and `npm test`; successful suites write repeatable reports to ignored `artifacts/`.
+
+## Posted funding activity
+
+The signed-in Activity & Orders client was inspected on November 28, 2026. Its history request, an authenticated January read, a YTD read and an empty single-account interval established the wire shape in OpenAPI. The client uses New York calendar boundaries and limits custom history to the last five years. The adapter requests one account per call in windows of up to 365 days. Provider errors or unexpected response sections invalidate the result. Raw rows and transfer references stay in the browser.
+
+Live history distinguished an EFT receipt (ETF), payroll direct deposit (DDP), an outgoing transfer explicitly naming the contribution destination (TFR), and a receiving current-year contribution (CYC). The brokerage debit and IRA credit shared a posting date and opposite amounts. Pairing consumes one matching debit per credit and requires the destination account reference. An IRA credit alone leaves its outside funding source unknown. Purchases, sales, dividends, reinvestments, observed foreign taxes and security distributions are excluded. Outgoing EFT descriptions and prior-year contribution handling have synthetic coverage only. Other cash descriptions remain unclassified.

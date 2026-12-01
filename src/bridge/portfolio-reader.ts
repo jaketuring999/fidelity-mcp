@@ -9,6 +9,7 @@ import {
   taxLotsResultSchema,
   performanceResultSchema,
   balanceHistoryResultSchema,
+  fundingSchema,
   symbolSchema,
   historyRangeSchema,
   type ReadOptions,
@@ -21,7 +22,8 @@ export type PortfolioOperation =
   | 'read_positions'
   | 'read_tax_lots'
   | 'read_performance'
-  | 'read_balance_history';
+  | 'read_balance_history'
+  | 'read_monthly_funding';
 
 const failureMessages: Record<FailureCode, string> = {
   AUTHENTICATION_REQUIRED:
@@ -141,6 +143,38 @@ export abstract class PortfolioReader {
         'Fidelity cumulative time-weighted pretax net returns, reported separately per account. Retrieval time is not the performance as-of date; missing periods are unavailable, not zero.',
       ...result,
     } as const;
+  }
+
+  async getMonthlyFunding(accountId?: string, start?: string, end?: string) {
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/New_York',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const startDate = start ?? today.slice(0, 4) + '-01-01',
+      endDate = end ?? today;
+    const oldest = new Date(today);
+    oldest.setUTCFullYear(oldest.getUTCFullYear() - 5);
+    if (
+      Boolean(start) !== Boolean(end) ||
+      !z.iso.date().safeParse(startDate).success ||
+      !z.iso.date().safeParse(endDate).success ||
+      startDate < oldest.toISOString().slice(0, 10) ||
+      startDate > endDate ||
+      endDate > today
+    )
+      throw new FidelityError(
+        'INVALID_DATE_RANGE',
+        'Use an inclusive date range within the last five years ending today or earlier.',
+      );
+    const result = await this.read('read_monthly_funding', fundingSchema, accountId, {
+      startDate,
+      endDate,
+    });
+    if (result.startDate !== startDate || result.endDate !== endDate)
+      throw new FidelityError('INVALID_BRIDGE_RESPONSE', 'Unexpected funding date range.');
+    return result;
   }
 
   async getBalanceHistory(accountId?: string, range: ReadOptions['range'] = '1Y') {

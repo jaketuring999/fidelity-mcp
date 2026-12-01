@@ -1,6 +1,6 @@
 # Fidelity MCP
 
-Connect a local AI assistant to your Fidelity portfolio through Chrome. Six read-only MCP tools expose accounts, balances, positions, tax lots, performance, and balance history.
+Connect a local AI assistant to your Fidelity portfolio through Chrome. Seven read-only MCP tools expose accounts, balances, positions, tax lots, performance, balance history, and monthly funding.
 
 Runs on your computer using your signed-in Chrome session. Fidelity credentials and cookies stay in Chrome. This is an unofficial integration; it cannot place orders or make transfers.
 
@@ -31,14 +31,15 @@ For client requirements and connection fixes, see [setup and troubleshooting](do
 
 ## Available tools
 
-| Tool                           | Reads                                                                   |
-| ------------------------------ | ----------------------------------------------------------------------- |
-| `fidelity_list_accounts`       | Account names, types, masked suffixes, and opaque account IDs.          |
-| `fidelity_get_account_balance` | Account values and available cash.                                      |
-| `fidelity_get_positions`       | Holdings, quantities, prices, cost basis, and gain/loss when available. |
-| `fidelity_get_tax_lots`        | Open tax lots for a held symbol in one account.                         |
-| `fidelity_get_performance`     | Per-account returns for 1M, YTD, 1Y, and 3Y.                            |
-| `fidelity_get_balance_history` | Dated account values for 1M, YTD, 1Y, and 3Y.                           |
+| Tool                           | Reads                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `fidelity_list_accounts`       | Account names, types, masked suffixes, and opaque account IDs.                                   |
+| `fidelity_get_account_balance` | Account values and available cash.                                                               |
+| `fidelity_get_positions`       | Holdings, quantities, prices, cost basis, and gain/loss when available.                          |
+| `fidelity_get_tax_lots`        | Open tax lots for a held symbol in one account.                                                  |
+| `fidelity_get_performance`     | Per-account returns for 1M, YTD, 1Y, and 3Y.                                                     |
+| `fidelity_get_balance_history` | Dated account values for 1M, YTD, 1Y, and 3Y.                                                    |
+| `fidelity_get_monthly_funding` | Monthly external deposits, withdrawals, net new money, internal transfers and IRA contributions. |
 
 List accounts first, then pass a returned `accountId` to select one account. Omitting it reads all visible supported brokerage accounts, including brokerage IRAs, for tools that support multiple accounts. Tax lots require both `accountId` and `symbol`.
 

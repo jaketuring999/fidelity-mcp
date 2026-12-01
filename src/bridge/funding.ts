@@ -1,0 +1,254 @@
+// Bundled for execution inside Fidelity's signed-in page. Only monthly aggregates leave Chrome.
+import type { AccountInfo } from './protocol.js';
+
+type Row = Record<string, any>;
+type Asset = { acctNum: string; acctType: string; preferenceDetail?: { name?: string } };
+const eastern = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/New_York',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const dayMs = 86400000;
+const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+function midnight(date: string) {
+  // At midnight, US DST changes
+  // have yet to occur, so obtain the offset from the preceding evening.
+  const utc = Date.parse(date + 'T00:00:00Z');
+  const hour = Number(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      hour: 'numeric',
+      hourCycle: 'h23',
+    }).format(utc),
+  );
+  return utc / 1000 + (24 - hour) * 3600;
+}
+function changed(): never {
+  throw new Error('PORTFOLIO_RESPONSE_CHANGED');
+}
+function bucket() {
+  return {
+    externalInflows: 0n,
+    withdrawals: 0n,
+    internalInflows: 0n,
+    internalOutflows: 0n,
+    iraContributions: 0n,
+    unknownRows: 0,
+  };
+}
+type Bucket = ReturnType<typeof bucket>;
+function format(value: bigint) {
+  const abs = value < 0n ? -value : value;
+  return (value < 0n ? '-' : '') + abs / 100n + '.' + String(abs % 100n).padStart(2, '0');
+}
+function report(month: string, b: Bucket) {
+  const known = b.unknownRows === 0;
+  return {
+    month,
+    coverage: known ? 'complete' : 'unclassified_activity',
+    unknownRows: b.unknownRows,
+    externalInflows: known ? format(b.externalInflows) : null,
+    withdrawals: known ? format(b.withdrawals) : null,
+    netNewMoney: known ? format(b.externalInflows - b.withdrawals) : null,
+    observedInternalInflows: format(b.internalInflows),
+    observedInternalOutflows: format(b.internalOutflows),
+    observedIraContributions: format(b.iraContributions),
+  };
+}
+function cents(row: Row) {
+  const text = String(row.amtDetail?.net);
+  if (!/^-?\d{1,15}(?:\.\d{1,2})?$/.test(text)) return changed();
+  const [whole, frac = ''] = text.replace(/^-/, '').split('.');
+  return BigInt(whole! + frac.padEnd(2, '0')) * (text.startsWith('-') ? -1n : 1n);
+}
+export async function monthlyFunding(
+  assets: Asset[],
+  infos: AccountInfo[],
+  selected: AccountInfo[],
+  startDate: string,
+  endDate: string,
+  read: (url: string, body: unknown, headers: Record<string, string>) => Promise<any>,
+) {
+  const months: string[] = [];
+  for (let m = startDate.slice(0, 7); m <= endDate.slice(0, 7);) {
+    months.push(m);
+    m = iso(Date.parse(m + '-01T00:00Z') + 31 * dayMs).slice(0, 7);
+  }
+  const buckets = assets.map(() => new Map(months.map((m) => [m, bucket()])));
+  const allRows: Row[] = [];
+  // A single-account request makes an empty successful history attributable.
+  // Read counterpart accounts even for a scoped report to identify contribution sources.
+  const today = eastern.format(new Date());
+  const seen = new Set<string>();
+  for (let from = Date.parse(startDate); from <= Date.parse(endDate); from += 365 * dayMs) {
+    const start = iso(from),
+      end = iso(Math.min(from + 364 * dayMs, Date.parse(endDate)));
+    const txnFromDate = midnight(start),
+      txnToDate =
+        end === today ? Math.floor(Date.now() / 1000) : midnight(iso(Date.parse(end) + dayMs)) - 1;
+    for (let first = 0; first < assets.length; first += 4) {
+      await Promise.all(
+        assets.slice(first, first + 4).map(async (asset) => {
+          const payload = await read(
+            '/ftgw/digital/activityapi/api/v1/transactions/history',
+            {
+              filter: {
+                accounts: [
+                  {
+                    acctNum: asset.acctNum,
+                    acctName: asset.preferenceDetail?.name ?? 'Brokerage',
+                    acctType: asset.acctType,
+                  },
+                ],
+                searchCriteriaDetail: {
+                  txnFromDate,
+                  txnToDate,
+                  includeBasketNames: false,
+                  includeCoreFundSettlementTransactions: false,
+                  includeFullyPaidLendingTxn: false,
+                },
+              },
+            },
+            { appid: 'ap182468', appname: 'activity-orders-ui' },
+          );
+          if (
+            !Array.isArray(payload?.errors) ||
+            payload.errors.length ||
+            !Array.isArray(payload.data?.transactions) ||
+            !Array.isArray(payload.data.cryptoTOAs) ||
+            payload.data.cryptoTOAs.length ||
+            Object.keys(payload).some((k) => !['data', 'errors'].includes(k)) ||
+            Object.keys(payload.data).some((k) => !['transactions', 'cryptoTOAs'].includes(k))
+          )
+            changed();
+          for (const row of payload.data.transactions) {
+            if (
+              row?.acctNum !== asset.acctNum ||
+              !Number.isSafeInteger(row.date) ||
+              row.date < txnFromDate ||
+              row.date > txnToDate ||
+              typeof row.txnNum !== 'string' ||
+              !row.txnNum.trim() ||
+              !row.catDetail ||
+              typeof row.description !== 'string'
+            )
+              changed();
+            const key = row.acctNum + ':' + row.txnNum;
+            if (seen.has(key)) changed();
+            seen.add(key);
+            allRows.push(row);
+          }
+        }),
+      );
+    }
+  }
+  const acctIndex = new Map(assets.map((a, i) => [a.acctNum, i]));
+  const at = (r: Row) =>
+    buckets[acctIndex.get(r.acctNum)!]!.get(eastern.format(r.date * 1000).slice(0, 7))!;
+  const matches = new Map<string, number>();
+  const contributions: Row[] = [];
+  const pairKey = (dest: string, date: number, value: bigint) => [dest, date, value].join(':');
+  for (const row of allRows) {
+    const b = at(row),
+      cat = row.catDetail,
+      detail = row.brokerageDetail;
+    if (detail?.isCancelled !== false) {
+      b.unknownRows++;
+      continue;
+    }
+    if (
+      (cat.txnTypeCode === 'ST' &&
+        cat.txnCatCode === 'IA' &&
+        ['BY', 'SL'].includes(cat.txnSubCatCode)) ||
+      (cat.txnCatCode === 'DV' && ['ST', 'IT'].includes(cat.txnTypeCode)) ||
+      (cat.txnTypeCode === 'CA' && cat.txnCatCode === 'IA' && cat.txnSubCatCode === 'DS') ||
+      (cat.txnTypeCode === 'CT' &&
+        cat.txnCatCode === 'ZZ' &&
+        cat.txnSubCatCode === 'TX' &&
+        detail.additionalDetail?.mnemonic === 'FRN')
+    )
+      continue;
+    if (cat.txnTypeCode !== 'CT') {
+      b.unknownRows++;
+      continue;
+    }
+    const amount = cents(row),
+      desc = row.description.trim(),
+      code = detail.additionalDetail?.mnemonic;
+    if (
+      amount > 0n &&
+      cat.txnSubCatCode === 'DP' &&
+      ((code === 'ETF' && /^Electronic Funds Transfer Received\b/i.test(desc)) ||
+        (code === 'DDP' && /^Direct Deposit\b/i.test(desc)))
+    )
+      b.externalInflows += amount;
+    else if (amount < 0n && /^Electronic Funds Transfer (?:Paid|Sent)\b/i.test(desc))
+      b.withdrawals -= amount;
+    else if (amount > 0n && /^(?:CASH CONTRIBUTION (?:CURRENT|PRIOR) YEAR)\b/i.test(desc)) {
+      b.iraContributions += amount;
+      contributions.push(row);
+    } else if (code === 'TFR' && amount !== 0n) {
+      const leg = /^TRANSFERRED (TO|FROM) (?:VS )?([A-Z0-9-]+)(?:\s|$)/i.exec(desc);
+      const ref = leg?.[2]?.replace(/-\d$/, '').replaceAll('-', '');
+      const full = leg?.[2]?.replaceAll('-', '');
+      const dest = full && acctIndex.has(full) ? full : ref;
+      if (!dest || dest === row.acctNum || !acctIndex.has(dest)) {
+        b.unknownRows++;
+        continue;
+      }
+      if (leg?.[1]?.toUpperCase() === 'TO' && amount < 0n) {
+        b.internalOutflows -= amount;
+        if (/\b(?:CURRENT|PRIOR) CONTRIBUTION\b/i.test(desc)) {
+          const key = pairKey(dest, row.date, -amount);
+          matches.set(key, (matches.get(key) ?? 0) + 1);
+        }
+      } else if (leg?.[1]?.toUpperCase() === 'FROM' && amount > 0n) b.internalInflows += amount;
+      else b.unknownRows++;
+    } else b.unknownRows++;
+  }
+  for (const row of contributions) {
+    const amount = cents(row),
+      key = pairKey(row.acctNum, row.date, amount),
+      available = matches.get(key) ?? 0;
+    if (available) {
+      at(row).internalInflows += amount;
+      matches.set(key, available - 1);
+    } else at(row).unknownRows++;
+  }
+  // A designated contribution debit names a visible recipient. If history lacks
+  // its credit, the recipient's reported month cannot establish complete coverage.
+  for (const [key, count] of matches) {
+    if (count === 0) continue;
+    const [destination, timestamp] = key.split(':');
+    const month = eastern.format(Number(timestamp) * 1000).slice(0, 7);
+    buckets[acctIndex.get(destination!)!]!.get(month)!.unknownRows += count;
+  }
+  const combined = new Map(months.map((m) => [m, bucket()]));
+  const accounts = selected.map((info) => {
+    const data = buckets[infos.indexOf(info)]!;
+    return {
+      accountId: info.accountId,
+      months: months.map((m) => {
+        const b = data.get(m)!,
+          total = combined.get(m)!;
+        total.externalInflows += b.externalInflows;
+        total.withdrawals += b.withdrawals;
+        total.internalInflows += b.internalInflows;
+        total.internalOutflows += b.internalOutflows;
+        total.iraContributions += b.iraContributions;
+        total.unknownRows += b.unknownRows;
+        return report(m, b);
+      }),
+    };
+  });
+  return {
+    ok: true,
+    startDate,
+    endDate,
+    currency: 'USD',
+    retrievedAt: new Date().toISOString(),
+    accounts,
+    months: months.map((m) => report(m, combined.get(m)!)),
+  };
+}

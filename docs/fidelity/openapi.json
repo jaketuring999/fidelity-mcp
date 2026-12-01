@@ -334,6 +334,52 @@
         "x-evidence": "adapter_and_live_validation",
         "x-schema-coverage": "consumed_fields_only"
       }
+    },
+    "/ftgw/digital/activityapi/api/v1/transactions/history": {
+      "post": {
+        "summary": "Read posted Activity & Orders history",
+        "description": "Same-origin session. Request boundaries and row dates are Unix seconds. Calendar days use America/New_York. An empty errors array and a complete single-account response are required.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "appid",
+            "required": true,
+            "schema": {
+              "const": "ap182468"
+            }
+          },
+          {
+            "in": "header",
+            "name": "appname",
+            "required": true,
+            "schema": {
+              "const": "activity-orders-ui"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityHistoryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Posted transaction history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityHistoryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1732,6 +1778,177 @@
           "rows"
         ],
         "additionalProperties": true
+      },
+      "ActivityHistoryRequest": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "object",
+            "properties": {
+              "accounts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "acctNum": {
+                      "type": "string"
+                    },
+                    "acctName": {
+                      "type": "string"
+                    },
+                    "acctType": {
+                      "const": "Brokerage"
+                    }
+                  },
+                  "required": [
+                    "acctNum",
+                    "acctName",
+                    "acctType"
+                  ]
+                }
+              },
+              "searchCriteriaDetail": {
+                "type": "object",
+                "properties": {
+                  "txnFromDate": {
+                    "type": "integer"
+                  },
+                  "txnToDate": {
+                    "type": "integer"
+                  },
+                  "includeBasketNames": {
+                    "type": "boolean"
+                  },
+                  "includeCoreFundSettlementTransactions": {
+                    "type": "boolean"
+                  },
+                  "includeFullyPaidLendingTxn": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "txnFromDate",
+                  "txnToDate",
+                  "includeBasketNames",
+                  "includeCoreFundSettlementTransactions",
+                  "includeFullyPaidLendingTxn"
+                ]
+              }
+            },
+            "required": [
+              "accounts",
+              "searchCriteriaDetail"
+            ]
+          }
+        },
+        "required": [
+          "filter"
+        ]
+      },
+      "ActivityHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "transactions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "acctNum": {
+                      "type": "string"
+                    },
+                    "txnNum": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "catDetail": {
+                      "type": "object",
+                      "properties": {
+                        "txnTypeCode": {
+                          "type": "string"
+                        },
+                        "txnCatCode": {
+                          "type": "string"
+                        },
+                        "txnSubCatCode": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "txnTypeCode",
+                        "txnCatCode",
+                        "txnSubCatCode"
+                      ]
+                    },
+                    "amtDetail": {
+                      "type": "object",
+                      "properties": {
+                        "net": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "net"
+                      ]
+                    },
+                    "brokerageDetail": {
+                      "type": "object",
+                      "properties": {
+                        "isCancelled": {
+                          "type": "boolean"
+                        },
+                        "additionalDetail": {
+                          "type": "object",
+                          "properties": {
+                            "mnemonic": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "isCancelled",
+                        "additionalDetail"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "acctNum",
+                    "txnNum",
+                    "date",
+                    "description",
+                    "catDetail",
+                    "amtDetail",
+                    "brokerageDetail"
+                  ]
+                }
+              },
+              "cryptoTOAs": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "transactions",
+              "cryptoTOAs"
+            ]
+          },
+          "errors": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": [
+          "data",
+          "errors"
+        ]
       }
     }
   }

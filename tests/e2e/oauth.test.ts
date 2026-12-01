@@ -359,6 +359,7 @@ test(
           'fidelity_get_tax_lots',
           'fidelity_get_performance',
           'fidelity_get_balance_history',
+          'fidelity_get_monthly_funding',
         ],
       );
       const balances = await call('tools/call', tokens.access_token, {
@@ -578,6 +579,7 @@ test(
             'fidelity_get_tax_lots',
             'fidelity_get_performance',
             'fidelity_get_balance_history',
+            'fidelity_get_monthly_funding',
           ],
         );
         assert.equal(
