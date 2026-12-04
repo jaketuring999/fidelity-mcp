@@ -1,3 +1,4 @@
+import { fundingFixture, verifyFunding } from './funding-fixtures.js';
 import { advancedFixture, verifyAdvancedTools } from './advanced-fixtures.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -146,6 +147,11 @@ for (const attach of [false, true])
             return;
           }
           assert.equal(request.method(), 'POST');
+          if (url.pathname === '/ftgw/digital/activityapi/api/v1/transactions/history') {
+            assert.equal(request.headers().appname, 'activity-orders-ui');
+            await route.fulfill({ json: fundingFixture(request.postDataJSON(), mode) });
+            return;
+          }
           const advanced = advancedFixture(url.pathname, request.postDataJSON(), mode);
           if (advanced !== undefined) {
             await route.fulfill({
@@ -334,6 +340,9 @@ for (const attach of [false, true])
         await verifyAdvancedTools(tool, accountId, (value) => {
           mode = value;
         });
+        await verifyFunding(tool, accounts[1].accountId, (value) => {
+          mode = value;
+        });
         const before = calls.length;
         assert.match(
           JSON.stringify(
@@ -443,6 +452,8 @@ for (const attach of [false, true])
                 'Cursor hosted OAuth callback through browser readiness, PKCE token exchange and authenticated HTTP tools/list',
                 'Repeated startup reuses one connection and existing context',
                 'Advanced MCP reads: paginated formatted tax lots, typed performance, unavailable periods, all history ranges, explicit malformed/partial/expired failures',
+                'Monthly funding: EFT and direct deposits, withdrawals, paired Roth transfer, single account, trades and dividends, empty months, YTD, unclassified, duplicate and partial responses',
+                'Monthly funding review cases: paired and missing transfer legs, matching and mismatched IRA tax years, canceled buy and canceled deposit',
                 'readiness',
                 'all and single account reads',
                 'Optional -- and n/a measures omitted without losing holdings; malformed optional numbers rejected',

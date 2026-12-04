@@ -13,6 +13,7 @@ export function createServer(
     | 'getTaxLots'
     | 'getPerformance'
     | 'getBalanceHistory'
+    | 'getMonthlyFunding'
   >,
 ): FastMCP {
   const server = new FastMCP({ name: 'fidelity-mcp', version: '0.2.0', logLevel: 'error' });
@@ -117,6 +118,28 @@ export function createServer(
       annotations,
     },
     async ({ accountId, range }) => guarded(() => session.getBalanceHistory(accountId, range)),
+  );
+  server.tool(
+    {
+      name: 'fidelity_get_monthly_funding',
+      title: 'Get monthly deposits and withdrawals',
+      description:
+        'Summarize posted Fidelity Activity & Orders by month across visible brokerage accounts and IRAs or one accountId. Defaults to year to date in US Eastern time. Supply both inclusive dates for a custom range. External inflows minus withdrawals equals net new money. IRA contributions and internal transfer legs are informational. Null means the month contains unclassified activity.',
+      input: selection
+        .extend({
+          range: z.literal('YTD').optional(),
+          startDate: z.iso.date().optional(),
+          endDate: z.iso.date().optional(),
+        })
+        .refine(
+          (v) =>
+            (v.startDate === undefined) === (v.endDate === undefined) && !(v.range && v.startDate),
+          'Use YTD or both dates.',
+        ),
+      annotations,
+    },
+    async ({ accountId, startDate, endDate }) =>
+      guarded(() => session.getMonthlyFunding(accountId, startDate, endDate)),
   );
   return server;
 }

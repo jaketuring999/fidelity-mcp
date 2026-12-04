@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import {
   accountsResultSchema,
+  fundingSchema,
   positionsResultSchema,
   accountIdSchema,
   taxLotsResultSchema,
@@ -167,6 +168,7 @@ try {
       'fidelity_get_tax_lots',
       'fidelity_get_performance',
       'fidelity_get_balance_history',
+      'fidelity_get_monthly_funding',
     ])
   )
     throw new Error('Unexpected tool set. Rebuild and restart the browser bridge and server.');
@@ -228,6 +230,14 @@ try {
       throw new Error('Advanced live read account scope mismatch.');
   };
   for (const args of selections) {
+    const funding = await client.callTool({
+      name: 'fidelity_get_monthly_funding',
+      arguments: { ...args, range: 'YTD' },
+    });
+    const parsedFunding = fundingSchema.safeParse(funding.structuredContent);
+    if (funding.isError || !parsedFunding.success)
+      throw new Error('Live monthly funding check failed.');
+    checkScope(parsedFunding.data.accounts, args);
     const result = await client.callTool({ name: 'fidelity_get_performance', arguments: args });
     const parsed = performanceResultSchema.passthrough().safeParse(result.structuredContent);
     if (result.isError || !parsed.success) throw new Error('Live performance schema check failed.');
@@ -298,6 +308,7 @@ try {
         positions: 'real Fidelity internal API; all and single account; values omitted',
         performance:
           'Canonical schemas; all and every single account; calculation metadata and unavailable periods preserved; values omitted',
+        monthlyFunding: 'YTD all and single-account schema and scope checks passed',
         balanceHistory:
           'Canonical schemas; all four ranges; all and every single account; values omitted',
         taxLots: { everyHeldSymbolChecked: true, availableLotHoldings, valuesOmitted: true },
@@ -311,7 +322,7 @@ try {
     ) + '\n',
   );
   console.log(
-    'Live OAuth, six tools, all/single-account scope, all history ranges, every held symbol tax lots, typed responses, and token refresh passed. Financial values omitted.',
+    'Live OAuth, seven tools, all/single-account scope, all history ranges, every held symbol tax lots, typed responses, and token refresh passed. Financial values omitted.',
   );
 } finally {
   clearTimeout(timeout);

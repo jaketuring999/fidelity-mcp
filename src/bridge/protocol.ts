@@ -10,7 +10,12 @@ export const symbolSchema = z
   .min(1)
   .max(100)
   .regex(/^[A-Za-z0-9 ./*^_$+-]+$/);
-export type ReadOptions = { symbol?: string; range?: z.infer<typeof historyRangeSchema> };
+export type ReadOptions = {
+  startDate?: string;
+  endDate?: string;
+  symbol?: string;
+  range?: z.infer<typeof historyRangeSchema>;
+};
 export const failureCodeSchema = z.enum([
   'AUTHENTICATION_REQUIRED',
   'API_CONTEXT_UNAVAILABLE',
@@ -199,5 +204,32 @@ export const balanceHistoryResultSchema = z
       )
       .min(1)
       .max(100),
+  })
+  .strict();
+
+const fundingMonthSchema = z
+  .object({
+    month: z.string().regex(/^\d{4}-\d{2}$/),
+    coverage: z.enum(['complete', 'unclassified_activity']),
+    unknownRows: z.number().int().nonnegative(),
+    externalInflows: moneySchema.nullable(),
+    withdrawals: moneySchema.nullable(),
+    netNewMoney: moneySchema.nullable(),
+    observedInternalInflows: moneySchema,
+    observedInternalOutflows: moneySchema,
+    observedIraContributions: moneySchema,
+  })
+  .strict();
+export const fundingSchema = z
+  .object({
+    retrievedAt: z.iso.datetime(),
+    startDate: dateSchema,
+    endDate: dateSchema,
+    currency: z.literal('USD'),
+    accounts: z
+      .array(z.object({ accountId: accountIdSchema, months: z.array(fundingMonthSchema) }).strict())
+      .min(1)
+      .max(100),
+    months: z.array(fundingMonthSchema).min(1).max(61),
   })
   .strict();

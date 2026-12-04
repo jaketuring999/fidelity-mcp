@@ -1,5 +1,5 @@
 {
-  "scope": "Validated balances, positions, open tax lots, performance and balance history plus source-discovered route candidates. Contracts describe consumed fields only.",
+  "scope": "Validated balances, positions, open tax lots, performance balance history and monthly funding plus source-discovered route candidates. Contracts describe consumed fields only.",
   "endpoints": [
     {
       "method": "POST",
@@ -285,6 +285,17 @@
       "evidence": {
         "file": "../../src/bridge/fidelity-api.ts",
         "discovery": "Saved client selections and request builder; live Chrome confirmed REST operation routing on 2026-10-10"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/ftgw/digital/activityapi/api/v1/transactions/history",
+      "status": "live_validated",
+      "requestSchema": "ActivityHistoryRequest",
+      "responseSchema": "ActivityHistoryResponse",
+      "evidence": {
+        "file": "../../src/bridge/funding.ts",
+        "discovery": "Signed-in Activity & Orders history and activity-orders client, 2026-11-28"
       }
     }
   ]

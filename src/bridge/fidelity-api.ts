@@ -1,3 +1,4 @@
+import { monthlyFunding } from './funding.js';
 import type { FidelityPagePolicy } from '../domain/fidelity-page.js';
 import type {
   AccountInfo,
@@ -14,7 +15,8 @@ export type ReadOperation =
   | 'read_positions'
   | 'read_tax_lots'
   | 'read_performance'
-  | 'read_balance_history';
+  | 'read_balance_history'
+  | 'read_monthly_funding';
 
 // This entire function is serialized into Chrome's MAIN world. Keep runtime
 // dependencies inside it; imported contracts above are erased by TypeScript.
@@ -37,6 +39,7 @@ export async function fetchFidelityPortfolio(
       'read_tax_lots',
       'read_performance',
       'read_balance_history',
+      'read_monthly_funding',
     ].includes(operation)
   )
     return fail('API_CONTEXT_UNAVAILABLE');
@@ -98,9 +101,11 @@ export async function fetchFidelityPortfolio(
           !(
             operation === 'read_tax_lots'
               ? ['symbol']
-              : operation === 'read_balance_history'
-                ? ['range']
-                : []
+              : operation === 'read_monthly_funding'
+                ? ['startDate', 'endDate']
+                : operation === 'read_balance_history'
+                  ? ['range']
+                  : []
           ).includes(key),
       ) ||
       (operation === 'read_tax_lots' &&
@@ -239,6 +244,22 @@ export async function fetchFidelityPortfolio(
         return changed();
       }
     };
+    if (operation === 'read_monthly_funding') {
+      const start = calendarDate(options.startDate),
+        end = calendarDate(options.endDate);
+      return await monthlyFunding(
+        allAssets.map((a) => ({
+          acctNum: a.acctNum,
+          acctType: a.acctType,
+          preferenceDetail: a.preferenceDetail,
+        })),
+        infos,
+        selectedInfos,
+        start,
+        end,
+        readJson,
+      );
+    }
     if (operation === 'read_performance') {
       const periods = ['1M', 'YTD', '1Y', '3Y'];
       const data = await readJson(

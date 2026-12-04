@@ -5,6 +5,7 @@ type ErrorCode =
   | 'BROWSER_LAUNCH_FAILED'
   | 'BROWSER_DISCONNECTED'
   | FailureCode
+  | 'INVALID_DATE_RANGE'
   | 'INVALID_BRIDGE_RESPONSE';
 
 export class FidelityError extends Error {

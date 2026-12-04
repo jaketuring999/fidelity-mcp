@@ -19,7 +19,7 @@ export default tseslint.config(
   {
     // Provider JSON and simulated browser fixtures have dynamic external shapes.
     // Keep this exception at those boundaries, not throughout application code.
-    files: ['src/bridge/fidelity-api.ts', 'tests/e2e/**/*.ts'],
+    files: ['src/bridge/fidelity-api.ts', 'src/bridge/funding.ts', 'tests/e2e/**/*.ts'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
   },
 );
