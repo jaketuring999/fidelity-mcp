@@ -453,6 +453,7 @@ for (const attach of [false, true])
                 'Repeated startup reuses one connection and existing context',
                 'Advanced MCP reads: paginated formatted tax lots, typed performance, unavailable periods, all history ranges, explicit malformed/partial/expired failures',
                 'Monthly funding: EFT and direct deposits, withdrawals, paired Roth transfer, single account, trades and dividends, empty months, YTD, unclassified, duplicate and partial responses',
+                'Monthly funding review cases: paired and missing transfer legs, matching and mismatched IRA tax years, canceled buy and canceled deposit',
                 'readiness',
                 'all and single account reads',
                 'Optional -- and n/a measures omitted without losing holdings; malformed optional numbers rejected',

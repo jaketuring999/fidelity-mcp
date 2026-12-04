@@ -144,19 +144,18 @@ export async function monthlyFunding(
     }
   }
   const acctIndex = new Map(assets.map((a, i) => [a.acctNum, i]));
-  const at = (r: Row) =>
-    buckets[acctIndex.get(r.acctNum)!]!.get(eastern.format(r.date * 1000).slice(0, 7))!;
-  const matches = new Map<string, number>();
-  const contributions: Row[] = [];
-  const pairKey = (dest: string, date: number, value: bigint) => [dest, date, value].join(':');
+  const at = (account: string, month: string) => buckets[acctIndex.get(account)!]!.get(month)!;
+  const contributionDebits = new Map<string, { recipient: Bucket; remaining: number }>();
+  const contributionCredits: { key: string; recipient: Bucket; amount: bigint }[] = [];
+  const ordinaryTransfers = new Map<
+    string,
+    { sender: Bucket; recipient: Bucket; balance: number }
+  >();
   for (const row of allRows) {
-    const b = at(row),
+    const month = eastern.format(row.date * 1000).slice(0, 7),
+      b = at(row.acctNum, month),
       cat = row.catDetail,
       detail = row.brokerageDetail;
-    if (detail?.isCancelled !== false) {
-      b.unknownRows++;
-      continue;
-    }
     if (
       (cat.txnTypeCode === 'ST' &&
         cat.txnCatCode === 'IA' &&
@@ -166,16 +165,17 @@ export async function monthlyFunding(
       (cat.txnTypeCode === 'CT' &&
         cat.txnCatCode === 'ZZ' &&
         cat.txnSubCatCode === 'TX' &&
-        detail.additionalDetail?.mnemonic === 'FRN')
+        detail?.additionalDetail?.mnemonic === 'FRN')
     )
       continue;
-    if (cat.txnTypeCode !== 'CT') {
+    if (detail?.isCancelled !== false || cat.txnTypeCode !== 'CT') {
       b.unknownRows++;
       continue;
     }
     const amount = cents(row),
       desc = row.description.trim(),
       code = detail.additionalDetail?.mnemonic;
+    const creditYear = /^CASH CONTRIBUTION (CURRENT|PRIOR) YEAR\b/i.exec(desc)?.[1]?.toUpperCase();
     if (
       amount > 0n &&
       cat.txnSubCatCode === 'DP' &&
@@ -185,44 +185,65 @@ export async function monthlyFunding(
       b.externalInflows += amount;
     else if (amount < 0n && /^Electronic Funds Transfer (?:Paid|Sent)\b/i.test(desc))
       b.withdrawals -= amount;
-    else if (amount > 0n && /^(?:CASH CONTRIBUTION (?:CURRENT|PRIOR) YEAR)\b/i.test(desc)) {
+    else if (amount > 0n && creditYear) {
       b.iraContributions += amount;
-      contributions.push(row);
+      const key = [row.acctNum, row.date, amount, creditYear].join(':');
+      contributionCredits.push({ key, recipient: b, amount });
     } else if (code === 'TFR' && amount !== 0n) {
       const leg = /^TRANSFERRED (TO|FROM) (?:VS )?([A-Z0-9-]+)(?:\s|$)/i.exec(desc);
       const ref = leg?.[2]?.replace(/-\d$/, '').replaceAll('-', '');
       const full = leg?.[2]?.replaceAll('-', '');
-      const dest = full && acctIndex.has(full) ? full : ref;
-      if (!dest || dest === row.acctNum || !acctIndex.has(dest)) {
+      const counterparty = full && acctIndex.has(full) ? full : ref;
+      const debit = amount < 0n;
+      if (
+        !counterparty ||
+        counterparty === row.acctNum ||
+        !acctIndex.has(counterparty) ||
+        leg?.[1]?.toUpperCase() !== (debit ? 'TO' : 'FROM')
+      ) {
         b.unknownRows++;
         continue;
       }
-      if (leg?.[1]?.toUpperCase() === 'TO' && amount < 0n) {
-        b.internalOutflows -= amount;
-        if (/\b(?:CURRENT|PRIOR) CONTRIBUTION\b/i.test(desc)) {
-          const key = pairKey(dest, row.date, -amount);
-          matches.set(key, (matches.get(key) ?? 0) + 1);
-        }
-      } else if (leg?.[1]?.toUpperCase() === 'FROM' && amount > 0n) b.internalInflows += amount;
-      else b.unknownRows++;
+      const magnitude = debit ? -amount : amount;
+      if (debit) b.internalOutflows += magnitude;
+      else b.internalInflows += magnitude;
+      const sender = debit ? row.acctNum : counterparty;
+      const recipient = debit ? counterparty : row.acctNum;
+      const debitYear = debit && /\b(CURRENT|PRIOR) CONTRIBUTION\b/i.exec(desc)?.[1]?.toUpperCase();
+      if (debitYear) {
+        const key = [recipient, row.date, magnitude, debitYear].join(':');
+        const match = contributionDebits.get(key) ?? {
+          recipient: at(recipient, month),
+          remaining: 0,
+        };
+        match.remaining++;
+        contributionDebits.set(key, match);
+      } else {
+        const key = [sender, recipient, row.date, magnitude].join(':');
+        const match = ordinaryTransfers.get(key) ?? {
+          sender: at(sender, month),
+          recipient: at(recipient, month),
+          balance: 0,
+        };
+        match.balance += debit ? 1 : -1;
+        ordinaryTransfers.set(key, match);
+      }
     } else b.unknownRows++;
   }
-  for (const row of contributions) {
-    const amount = cents(row),
-      key = pairKey(row.acctNum, row.date, amount),
-      available = matches.get(key) ?? 0;
-    if (available) {
-      at(row).internalInflows += amount;
-      matches.set(key, available - 1);
-    } else at(row).unknownRows++;
+  for (const { key, recipient, amount } of contributionCredits) {
+    const match = contributionDebits.get(key);
+    if (match && match.remaining > 0) {
+      recipient.internalInflows += amount;
+      match.remaining--;
+    } else recipient.unknownRows++;
   }
-  // A designated contribution debit names a visible recipient. If history lacks
-  // its credit, the recipient's reported month cannot establish complete coverage.
-  for (const [key, count] of matches) {
-    if (count === 0) continue;
-    const [destination, timestamp] = key.split(':');
-    const month = eastern.format(Number(timestamp) * 1000).slice(0, 7);
-    buckets[acctIndex.get(destination!)!]!.get(month)!.unknownRows += count;
+  // A missing leg makes coverage incomplete for the account expected to post it.
+  for (const { recipient, remaining } of contributionDebits.values()) {
+    recipient.unknownRows += remaining;
+  }
+  for (const { sender, recipient, balance } of ordinaryTransfers.values()) {
+    if (balance > 0) recipient.unknownRows += balance;
+    else if (balance < 0) sender.unknownRows -= balance;
   }
   const combined = new Map(months.map((m) => [m, bucket()]));
   const accounts = selected.map((info) => {
